@@ -259,7 +259,7 @@ def coins_check(
             print(json.dumps(result, indent=2))
         return EXIT_BLOCKED, result
 
-    # --- Determine mode: attestation vs legacy --------------------------------
+    # --- Determine mode: attestation vs legacy -------------------------------
     use_attestation = False
     if isinstance(attestation, dict):
         sid = attestation.get("shard_id")
