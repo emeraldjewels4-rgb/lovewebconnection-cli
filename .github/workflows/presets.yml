@@ -168,6 +168,9 @@ jobs:
 
     env:
       GH_TOKEN: ${{ github.token }}
+      # This job does not check out the repository, so gh cannot infer the
+      # repository from .git. Supply it from the event context instead.
+      GH_REPO: ${{ github.repository }}
 
     steps:
       # actions/download-artifact v7.0.0 — node24; v5 and v6 were node20.
