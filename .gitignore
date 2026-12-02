@@ -13,6 +13,11 @@ dist/
 .pack-test/
 threads/
 
+# Local scratch: patch bundles for the database repo, and demo runtime data
+# (bitcoin-lover/ holds logs, records and a .env; never commit them)
+patches/
+bitcoin-lover/
+
 # Packing and upload artifacts
 *.tgz
 *.zip

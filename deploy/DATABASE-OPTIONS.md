@@ -2,6 +2,8 @@
 
 Written from the code that exists, not from a generic template. Nothing has been started.
 
+**Current state (2 Dec 2026).** The rails and the database are on x10: `api/web9999/lib/coins.php` resolves `fiatgodx_web9999` from `scan/config.php` beside that account's `public_html`, and `npm run live-check` reads the live page and API at `https://fiatgod.x10.mx`. The Windows/IIS VPS serves the page and proxies `/api/*` to that origin over HTTPS — the "third path" below — because `deploy/deploy-web9999.ps1` runs `proxy-web9999.ps1` after the install and fails if that step fails. Option A's MySQL server is **not** installed and nothing listens on the VPS's 3306, so the recommendation at the end is a direction, not a description. The two design/plan documents that still describe a replica on the VPS or a Linux MySQL host are marked stale where they sit.
+
 ## What the application actually needs
 
 `api/web9999/lib/coins.php` is the whole database layer. It matters here because it fixes the requirements both options have to satisfy:

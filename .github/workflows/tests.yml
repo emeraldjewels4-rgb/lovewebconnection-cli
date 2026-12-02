@@ -22,11 +22,14 @@ jobs:
     timeout-minutes: 10
 
     steps:
+      # actions/checkout v5.1.0 — node24, so the Node 20 deprecation warning is
+      # gone. Needs runner 2.327.1 or later, which ubuntu-latest provides.
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
 
+      # actions/setup-node v5.0.0 — node24, same reason as the checkout pin.
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 24
           cache: npm
@@ -53,9 +56,11 @@ jobs:
       # The browser test skips itself when it cannot find a Chromium-family
       # browser, so a broken image would pass the suite while checking nothing.
       # Install Chrome explicitly and name it for the test.
+      # browser-actions/setup-chrome v2.2.0 — node24. v1 was node20, so it
+      # would have kept the deprecation warning after the two pins above.
       - name: Install Chrome
         id: chrome
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4
         with:
           chrome-version: stable
 
