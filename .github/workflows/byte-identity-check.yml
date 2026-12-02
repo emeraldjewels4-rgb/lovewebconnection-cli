@@ -10,13 +10,16 @@ jobs:
   check-byte-identity:
     runs-on: ubuntu-latest
     steps:
+      # actions/checkout v5.1.0 — node24, so the Node 20 deprecation warning is
+      # gone. Needs runner 2.327.1 or later, which ubuntu-latest provides.
       - name: Checkout this repo (lovewebconnection-cli)
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           path: this-repo
 
+      # actions/checkout v5.1.0 — same node24 pin as the first checkout.
       - name: Checkout other repo (database)
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           repository: emeraldjewels4-rgb/database
           path: other-repo

@@ -47,11 +47,14 @@ jobs:
       RETAIN_WINDOW: 180d
 
     steps:
+      # actions/checkout v5.1.0 — node24, so the Node 20 deprecation warning is
+      # gone. Needs runner 2.327.1 or later, which ubuntu-latest provides.
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
 
+      # actions/setup-node v5.0.0 — node24, the same pin as tests.yml.
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
           node-version: 24
           cache: npm
@@ -62,8 +65,9 @@ jobs:
       # Cache entries are immutable, so each run restores the newest entry by
       # prefix and saves its own: the file accumulates across runs. GitHub evicts
       # entries unused for a week, which only shortens the trend, not the check.
+      # actions/cache v5.1.0 — node24; the v4 line was node20.
       - name: Restore the health history
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: .lwc-history
           key: preset-health-${{ github.run_id }}
@@ -142,9 +146,10 @@ jobs:
       # The archive job is the only one with write access, so the probe keeps
       # its read-only permissions. `always()` keeps a failed week in the record,
       # which is the week the next comparison most wants to see.
+      # actions/upload-artifact v6.0.0 — node24; v4 and v5 were node20.
       - name: Upload the history for archiving
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: preset-history
           path: .lwc-history/presets.jsonl
@@ -165,8 +170,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
 
     steps:
+      # actions/download-artifact v7.0.0 — node24; v5 and v6 were node20.
       - name: Fetch the history from this run
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         continue-on-error: true
         with:
           name: preset-history
