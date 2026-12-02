@@ -1,0 +1,31 @@
+name: Sync shared coins files
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy the canonical files from the database repo
+        run: |
+          set -euo pipefail
+          base=https://raw.githubusercontent.com/emeraldjewels4-rgb/database/a58eacd00f8bec85783e593cb6e148c742697cd7
+          curl -fsSL "$base/scripts/coins_check.py" -o ops/coins_check.py
+          curl -fsSL "$base/scripts/test_coins_check.py" -o ops/test_coins_check.py
+          sha256sum ops/coins_check.py ops/test_coins_check.py
+      - name: Commit, delete this workflow, push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ops/coins_check.py ops/test_coins_check.py
+          git commit -m "Sync the shared coins files with the canonical copy"
+          git rm -q .github/workflows/sync-shared-file.yml
+          git commit -m "Remove the one-shot sync workflow"
+          git push
