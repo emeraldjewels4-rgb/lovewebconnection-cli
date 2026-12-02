@@ -137,7 +137,7 @@ def verify_attestation(attestation, allowed_shards, secret):
     if not isinstance(merkle_root, str) or len(merkle_root) != MERKLE_ROOT_HEX_LEN:
         result["status"] = "unreadable-timestamp"
         result["exit_code"] = EXIT_UNREADABLE
-        got = len+ merkle_root) if isinstance(merkle_root, str) else type(merkle_root).__name__
+        got = len(merkle_root) if isinstance(merkle_root, str) else type(merkle_root).__name__
         result["error"] = f"merkle_root must be {MERKLE_ROOT_HEX_LEN} hex chars, got {got}"
         return EXIT_UNREADABLE, result
     try:
@@ -153,7 +153,7 @@ def verify_attestation(attestation, allowed_shards, secret):
     if shard_id not in allowed:
         result["status"] = "blocked"
         result["exit_code"] = EXIT_BLOCKED
-        result["error"] = f"shard_id {shard_id}' not in allowed set"
+        result["error"] = f"shard_id '{shard_id}' not in allowed set"
         result["allowed_shards"] = sorted(allowed)
         return EXIT_BLOCKED, result
 
@@ -244,7 +244,7 @@ def coins_check(
             print(json.dumps(result, indent=2))
         return EXIT_USAGE, result
 
-    # --- Blocked check (before freshness) --------------------------------------
+    # --- Blocked check (before freshness) ------------------------------------
     if (
         http_status == 503
         and response_body
@@ -259,7 +259,7 @@ def coins_check(
             print(json.dumps(result, indent=2))
         return EXIT_BLOCKED, result
 
-    # --- Determine mode: attestation vs legacy ---------------------------------------------------------------
+    # --- Determine mode: attestation vs legacy -------------------------------
     use_attestation = False
     if isinstance(attestation, dict):
         sid = attestation.get("shard_id")
@@ -423,7 +423,7 @@ def main():
 
     args = parser.parse_args()
 
-    # --- Usage validation ------------------------------------------------------
+    # --- Usage validation -----------------------------------------------------
     if not args.coins_check:
         if args.json:
             print(json.dumps({
@@ -446,7 +446,7 @@ def main():
             print("Error: --max-age must be non-negative", file=sys.stderr)
         sys.exit(EXIT_USAGE)
 
-    # --- Build attestation from args -------------------------------------------------
+    # --- Build attestation from args ------------------------------------------
     attestation = None
     if args.attestation:
         try:
@@ -469,14 +469,14 @@ def main():
             "signature": args.signature,
         }
 
-    # --- Resolve allowed_shards and secret -------------------------------------------
+    # --- Resolve allowed_shards and secret ------------------------------------
     allowed_shards = None
     if args.allowed_shards:
         allowed_shards = set(s.strip() for s in args.allowed_shards.split(",") if s.strip())
 
     secret = args.attestation_secret
 
-    # --- Run check -------------------------------------------------------------
+    # --- Run check -----------------------------------------------------------
     exit_code, result = coins_check(
         attestation=attestation,
         server_age=args.server_age,
