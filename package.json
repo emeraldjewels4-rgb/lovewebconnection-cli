@@ -72,7 +72,8 @@
     "explorer:zip": "node deploy/explorer-zip.mjs",
     "explorer:zip:check": "node deploy/explorer-zip.mjs --check",
     "explorer:check": "node deploy/explorer-check.mjs",
-    "migrate": "node scripts/migrate.mjs"
+    "migrate": "node scripts/migrate.mjs",
+    "wallets:mock": "node scripts/loveriver-entangle-wallets.mjs"
   },
   "dependencies": {
     "viem": "^2.21.0"
