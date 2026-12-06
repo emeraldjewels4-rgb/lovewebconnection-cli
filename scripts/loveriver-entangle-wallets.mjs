@@ -14,6 +14,10 @@
  * than lookalikes. That makes the file reproducible on any machine: the same
  * seed and count always produce the same bytes, which is what `--check` compares.
  *
+ * It lives under scripts/fixtures rather than examples/ on purpose. package.json
+ * publishes `examples` in its `files` list, so half a megabyte of chain test data
+ * stored there would be packed into every `npm pack`/publish of the CLI.
+ *
  *     npm run wallets:mock                       # rewrite the fixture
  *     npm run wallets:mock -- --check            # verify it is up to date
  *     node scripts/loveriver-entangle-wallets.mjs --count 100 --out /tmp/w.json
@@ -30,7 +34,7 @@ import { getAddress } from "viem";
 const DEFAULT_COUNT = 9999;
 const DEFAULT_SEED = "loveriver-entangle";
 const DEFAULT_OUT = fileURLToPath(
-  new URL("../examples/loveriver-entangle-wallets.json", import.meta.url),
+  new URL("./fixtures/loveriver-entangle-wallets.json", import.meta.url),
 );
 
 const NOTE =
