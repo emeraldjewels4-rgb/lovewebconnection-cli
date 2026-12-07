@@ -57,6 +57,23 @@
       table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
       th, td { padding: 11px 14px; text-align: left; border-top: 1px solid var(--line); vertical-align: top; font-size: 14px; }
       thead th { border-top: 0; color: var(--dim); font-weight: 600; font-size: 12px; letter-spacing: 0.05em; text-transform: uppercase; }
+      #coins-db th { white-space: nowrap; }
+      #coins-db th:last-child, #coins-db td:last-child { width: 190px; }
+      #coins-db td:last-child { overflow-wrap: anywhere; }
+      @media (max-width: 820px) {
+        table:not(#coins-db) { display: block; width: 100%; overflow-x: auto; }
+        #coins-db { display: block; width: 100%; background: transparent; border: 0; border-radius: 0; overflow: visible; }
+        #coins-db thead { display: none; }
+        #coins-db tbody { display: block; }
+        #coins-db tr { display: block; margin: 0 0 12px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+        #coins-db td { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; width: auto; padding: 4px 0; border: 0; font-size: 13px; }
+        #coins-db td::before { content: attr(data-label); flex: 0 0 auto; color: var(--dim); font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+        #coins-db td.coins-chain { display: block; margin-bottom: 5px; padding: 0 0 9px; border-bottom: 1px solid var(--line); font-size: 15px; }
+        #coins-db td.coins-chain::before { content: none; }
+        #coins-db td:last-child { width: auto; text-align: right; }
+        #coins-db td[colspan] { display: block; padding: 0; border: 0; text-align: left; }
+        #coins-db td[colspan]::before { content: none; }
+      }
       td.mono, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
       .yes { color: var(--good); }
       .no { color: var(--bad); }
@@ -179,19 +196,24 @@
           <tr>
             <th>Chain</th>
             <th>Price</th>
+            <th>Market cap</th>
             <th>Blocks</th>
+            <th>Transactions</th>
             <th>Mempool</th>
             <th>Last read</th>
           </tr>
         </thead>
-        <tbody><tr><td colspan="5" class="note">reading…</td></tr></tbody>
+        <tbody><tr><td colspan="7" class="note">reading…</td></tr></tbody>
       </table>
       <p class="note" style="margin:10px 0 0">
         Read from <span class="mono">fiatgodx_web9999</span> by
         <span class="mono">/api/web9999/coins</span>, which the browser calls instead of
-        calling Blockchair. The refresh needs the host's token or a shell run, so a
-        visitor cannot spend the plan; a chain that refused keeps its row, its
-        refusal and its timestamp rather than disappearing.
+        calling Blockchair. Each row carries the price, market cap, block height,
+        all-time transaction count and mempool stored for that chain; a field the
+        provider did not report stays a dash rather than becoming zero. The refresh
+        needs the host's token or a shell run, so a visitor cannot spend the plan;
+        a chain that refused keeps its row, its refusal and its timestamp rather
+        than disappearing.
       </p>
 
       <h2>
@@ -576,11 +598,20 @@
         typeof value === 'number'
           ? `$${value.toLocaleString('en-US', { maximumFractionDigits: value < 1 ? 6 : 2 })}`
           : '—';
+      const compactUsd = new Intl.NumberFormat('en-US', {
+        notation: 'compact',
+        maximumFractionDigits: 2,
+      });
+      const usdCompact = (value) =>
+        typeof value === 'number' && Number.isFinite(value)
+          ? `$${compactUsd.format(value)}`
+          : '—';
 
       function coinsRow(row) {
         const tr = document.createElement('tr');
 
         const name = document.createElement('td');
+        name.className = 'coins-chain';
         const chainLink = document.createElement('a');
         const provider = PROVIDER_CHAINS.get(String(row.symbol ?? '').toUpperCase());
         chainLink.href = provider?.url ?? 'https://blockchair.com/' + encodeURIComponent(String(row.chain ?? ''));
@@ -595,25 +626,39 @@
 
         const price = document.createElement('td');
         price.className = 'mono';
+        price.dataset.label = 'Price';
         price.textContent = usd(row.price_usd);
+
+        const marketCap = document.createElement('td');
+        marketCap.className = 'mono';
+        marketCap.dataset.label = 'Market cap';
+        marketCap.textContent = usdCompact(row.market_cap_usd);
 
         const blocks = document.createElement('td');
         blocks.className = 'mono';
+        blocks.dataset.label = 'Blocks';
         blocks.textContent = num(row.blocks) ?? '—';
+
+        const transactions = document.createElement('td');
+        transactions.className = 'mono';
+        transactions.dataset.label = 'Transactions';
+        transactions.textContent = num(row.transactions) ?? '—';
 
         const mempool = document.createElement('td');
         mempool.className = 'mono';
+        mempool.dataset.label = 'Mempool';
         mempool.textContent = num(row.mempool) ?? '—';
 
         const read = document.createElement('td');
         read.className = row.error ? 'no' : 'note';
+        read.dataset.label = 'Last read';
         read.textContent = row.error
           ? row.error
           : row.read_at
             ? new Date(row.read_at * 1000).toLocaleTimeString()
             : 'never read';
 
-        tr.append(name, price, blocks, mempool, read);
+        tr.append(name, price, marketCap, blocks, transactions, mempool, read);
         return tr;
       }
 
@@ -641,7 +686,7 @@
             body.replaceChildren();
             const tr = document.createElement('tr');
             const td = document.createElement('td');
-            td.colSpan = 5;
+            td.colSpan = 7;
             td.className = 'note';
             td.textContent = payload.hint || 'the coin tables have not been created yet';
             tr.appendChild(td);
@@ -669,7 +714,7 @@
           body.replaceChildren();
           const tr = document.createElement('tr');
           const td = document.createElement('td');
-          td.colSpan = 5;
+          td.colSpan = 7;
           td.className = 'no';
           td.textContent = `the coin table did not answer: ${error?.message ?? error}`;
           tr.appendChild(td);
