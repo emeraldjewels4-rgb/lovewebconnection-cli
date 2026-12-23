@@ -72,6 +72,9 @@ API. It hashes `web9999/index.html` against the live page, verifies the API
 status and coin contract against the tracked PHP source, and exits `1` on a
 mismatch or health failure. It never uploads, restores, or deploys anything.
 
+The coin feed settings and Loveriver refresh steps are in
+[`docs/web9999-coins.md`](docs/web9999-coins.md).
+
 ```bash
 npm run live-check
 npm run live-check:json
