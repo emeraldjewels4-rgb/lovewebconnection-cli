@@ -9,7 +9,7 @@ declare(strict_types=1);
  *   php  api/web9999/coins.php       the same refresh, from the shell or cron
  *
  * The page never calls Blockchair. A refresh is metered upstream — the free plan
- * allows roughly thirty calls a minute — so seventeen chains are spent once per
+ * allows roughly thirty calls a minute — so eighteen chains are spent once per
  * refresh by whoever owns the token, and every visitor reads the result from
  * MySQL. That is also why GET does not create tables: a public read should not be
  * able to run DDL. It reports `needs_schema` instead, and the refresh (token or
@@ -84,7 +84,7 @@ if ($method === 'POST' || $isCli) {
             $failed += 1;
             continue;
         }
-        // Seventeen calls back to back is what the free plan rate-limits; the
+        // The Blockchair calls back to back are what the free plan rate-limits; the
         // pause is the difference between a refresh and a ban.
         if ($index > 0) {
             sleep(2);
