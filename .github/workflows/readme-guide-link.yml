@@ -1,0 +1,46 @@
+name: One-shot README guide link
+
+on:
+  push:
+    paths:
+      - ".github/workflows/readme-guide-link.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  add-link:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: main
+
+      - name: Add the guide link to README
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("README.md")
+          text = path.read_text(encoding="utf-8")
+          anchor = "mismatch or health failure. It never uploads, restores, or deploys anything.\n"
+          link = (
+              "\nThe coin feed settings and Loveriver refresh steps are in\n"
+              "[`docs/web9999-coins.md`](docs/web9999-coins.md).\n"
+          )
+          if "docs/web9999-coins.md" not in text:
+              if anchor not in text:
+                  raise SystemExit("README anchor not found")
+              text = text.replace(anchor, anchor + link, 1)
+              path.write_text(text, encoding="utf-8")
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+            exit 0
+          fi
+          git commit -m "Add web9999 coin feed guide link to README"
+          git push origin HEAD:main
