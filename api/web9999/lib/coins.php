@@ -13,7 +13,7 @@ declare(strict_types=1);
  *     reach `fiatgodx_web9999` by swapping only the database name. Nothing here
  *     echoes a password or a DSN: this file is served from the web root, and a
  *     DSN can carry one.
- *   - know which chains Blockchair publishes. A slug is not guessable from a
+ *   - know which chains this host keeps. A slug is not guessable from a
  *     symbol (`bitcoin-cash` is not `bch`), so the list is written out.
  *   - apply the schema and write a reading. The DDL is here as well as in
  *     `db/web9999-coins.sql` so the importer can create its own tables on a fresh
@@ -28,6 +28,20 @@ const WEB9999_BLOCKCHAIR = 'https://api.blockchair.com/%s/stats';
 
 /** Upstream timeout, in seconds: the free plan is not fast and not slow. */
 const WEB9999_FETCH_TIMEOUT = 12;
+
+/** The chain id the Loveriver Entangle node reports at GET /api/status. */
+const WEB9999_LOVERIVER_CHAIN_ID = 'loveriver-entangle-1';
+
+/**
+ * Optional base URL of the Loveriver Entangle node, without /api/status.
+ *
+ * The NIGHTOWL_NODE_URL environment variable or server variable is read first.
+ * Leave this empty unless the host cannot set environment variables.
+ */
+const WEB9999_LOVERIVER_NODE_URL = '';
+
+/** Timeout for one Loveriver node status call, in seconds. */
+const WEB9999_LOVERIVER_TIMEOUT = 4;
 
 /**
  * Chains Blockchair no longer publishes, with the CoinGecko id for each.
@@ -72,6 +86,7 @@ function web9999_chains(): array
         'tezos' => ['Tezos', 'XTZ'],
         'tron' => ['TRON', 'TRX'],
         'eos' => ['EOS', 'EOS'],
+        'loveriver-entangle' => ['Loveriver Entangle', 'NIGHTOWL'],
     ];
 }
 
@@ -219,7 +234,7 @@ function web9999_seed(PDO $pdo): void
  * One chain's stats from Blockchair, reduced to the fields this page promises.
  *
  * `ok` is false with a reason rather than an exception: a refresh loops over
- * seventeen chains, and one upstream refusal must not abandon the other sixteen.
+ * eighteen chains, and one upstream refusal must not abandon the other seventeen.
  *
  * @return array{ok: bool, reading: array<string, float|int|null>, error: ?string, api_version: ?string}
  */
@@ -390,7 +405,7 @@ function web9999_rows(PDO $pdo): array
  * Fetch a URL as text, trying cURL before PHP's stream wrapper.
  *
  * Null means "no body", not an exception: one provider refusing must not stop
- * the refresh of the other sixteen chains.
+ * the refresh of the other seventeen chains.
  */
 function web9999_http(string $url): ?string
 {
@@ -565,9 +580,157 @@ function web9999_fallback(string $chain): array
     ];
 }
 
-/** Route the four dropped chains to their fallback readers, everything else to Blockchair. */
+/** The configured Loveriver Entangle node base URL, or null when it is not set or unsafe. */
+function web9999_loveriver_base(): ?string
+{
+    $configured = getenv('NIGHTOWL_NODE_URL');
+    if (!is_string($configured) || trim($configured) === '') {
+        $fromServer = $_SERVER['NIGHTOWL_NODE_URL'] ?? null;
+        $configured = is_string($fromServer) ? $fromServer : '';
+    }
+    if (trim($configured) === '') {
+        $configured = WEB9999_LOVERIVER_NODE_URL;
+    }
+    $configured = trim($configured);
+    if ($configured === '') {
+        return null;
+    }
+    $parts = parse_url($configured);
+    if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
+        return null;
+    }
+    $scheme = strtolower((string) $parts['scheme']);
+    if ($scheme !== 'https' && $scheme !== 'http') {
+        return null;
+    }
+    if (isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
+        return null;
+    }
+    $host = (string) $parts['host'];
+    if (strpos($host, ':') !== false && $host[0] !== '[') {
+        $host = '[' . $host . ']';
+    }
+    $port = isset($parts['port']) ? ':' . (int) $parts['port'] : '';
+    $path = rtrim((string) ($parts['path'] ?? ''), '/');
+    return $scheme . '://' . $host . $port . $path;
+}
+
+/** GET the Loveriver Entangle node's status JSON, refusing redirects and non-2xx answers. */
+function web9999_loveriver_http(string $url): string
+{
+    $body = false;
+    $status = 0;
+    if (function_exists('curl_init')) {
+        $handle = curl_init($url);
+        if ($handle === false) {
+            throw new RuntimeException('the Loveriver node request could not start');
+        }
+        curl_setopt_array($handle, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_CONNECTTIMEOUT => WEB9999_LOVERIVER_TIMEOUT,
+            CURLOPT_TIMEOUT => WEB9999_LOVERIVER_TIMEOUT,
+            CURLOPT_USERAGENT => 'lovewebconnection/1.0 (+php web9999 coins)',
+            CURLOPT_HTTPHEADER => ['Accept: application/json'],
+        ]);
+        $body = curl_exec($handle);
+        $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+        curl_close($handle);
+    } else {
+        $context = stream_context_create([
+            'http' => [
+                'method' => 'GET',
+                'header' => "Accept: application/json\r\nUser-Agent: lovewebconnection/1.0\r\n",
+                'timeout' => WEB9999_LOVERIVER_TIMEOUT,
+                'ignore_errors' => true,
+                'follow_location' => 0,
+            ],
+        ]);
+        $body = @file_get_contents($url, false, $context);
+        foreach ($http_response_header ?? [] as $line) {
+            if (preg_match('#^HTTP/\\S+\\s+(\\d{3})#', $line, $match) === 1) {
+                $status = (int) $match[1];
+            }
+        }
+    }
+    if (!is_string($body) || $body === '') {
+        throw new RuntimeException('the Loveriver node did not answer');
+    }
+    if ($status < 200 || $status >= 300) {
+        throw new RuntimeException('the Loveriver node answered HTTP ' . $status);
+    }
+    return $body;
+}
+
+/**
+ * Read the Loveriver Entangle chain from its node's GET /api/status.
+ *
+ * The node reports height, difficulty and mempool. It does not report a hashrate:
+ * the target is 2^256 / difficulty, so one block takes difficulty hashes on
+ * average, and hashrate is difficulty divided by the target block time.
+ *
+ * @return array{ok: bool, reading: array<string, float|int|null>, error: ?string, api_version: ?string}
+ */
+function web9999_loveriver(): array
+{
+    try {
+        $base = web9999_loveriver_base();
+        if ($base === null) {
+            throw new RuntimeException('NIGHTOWL_NODE_URL is not configured on this host');
+        }
+        $status = json_decode(web9999_loveriver_http($base . '/api/status'), true);
+        if (!is_array($status)) {
+            throw new RuntimeException('the Loveriver node sent something that is not JSON');
+        }
+        if (($status['chainId'] ?? null) !== WEB9999_LOVERIVER_CHAIN_ID) {
+            throw new RuntimeException('the configured node is not the Loveriver Entangle chain');
+        }
+        $height = web9999_integer($status['height'] ?? null);
+        if ($height === null || $height < 0) {
+            throw new RuntimeException('the Loveriver node answer has no valid height');
+        }
+        $difficulty = web9999_decimal($status['difficulty'] ?? null);
+        if ($difficulty === null || $difficulty < 0) {
+            throw new RuntimeException('the Loveriver node answer has no valid difficulty');
+        }
+        $mempool = web9999_integer($status['mempool'] ?? null);
+        if ($mempool !== null && $mempool < 0) {
+            $mempool = null;
+        }
+        $blockTimeMs = web9999_decimal($status['blockTimeMs'] ?? null);
+        $seconds = $blockTimeMs !== null && $blockTimeMs > 0 ? $blockTimeMs / 1000 : 15.0;
+        $hashrate = $difficulty > 0 ? $difficulty / $seconds : null;
+
+        return [
+            'ok' => true,
+            'reading' => [
+                'price_usd' => null,
+                'market_cap_usd' => null,
+                'blocks' => $height,
+                'transactions' => null,
+                'mempool' => $mempool,
+                'difficulty' => $difficulty,
+                'hashrate' => $hashrate,
+            ],
+            'error' => null,
+            'api_version' => 'loveriver-node',
+        ];
+    } catch (Throwable $error) {
+        return [
+            'ok' => false,
+            'reading' => [],
+            'error' => substr($error->getMessage(), 0, 200),
+            'api_version' => 'loveriver-node',
+        ];
+    }
+}
+
+/** Route the four dropped chains to their fallback readers, Loveriver to its node, and the rest to Blockchair. */
 function web9999_coin(string $chain): array
 {
+    if ($chain === 'loveriver-entangle') {
+        return web9999_loveriver();
+    }
     return isset(WEB9999_MARKET_IDS[$chain])
         ? web9999_fallback($chain)
         : web9999_blockchair($chain);
