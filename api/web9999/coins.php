@@ -5,11 +5,11 @@ declare(strict_types=1);
  * `/api/web9999/coins` — the coin table, read from MySQL.
  *
  *   GET  /api/web9999/coins          what the database holds, now
- *   POST /api/web9999/coins          refresh from Blockchair (token required)
+ *   POST /api/web9999/coins          refresh from the chain providers and the Bitcoin RPC (token required)
  *   php  api/web9999/coins.php       the same refresh, from the shell or cron
  *
- * The page never calls Blockchair. A refresh is metered upstream — the free plan
- * allows roughly thirty calls a minute — so eighteen chains are spent once per
+ * The page never calls an upstream provider. A refresh is metered upstream — the
+ * free plans allow a limited number of calls a minute — so eighteen chains are spent once per
  * refresh by whoever owns the token, and every visitor reads the result from
  * MySQL. That is also why GET does not create tables: a public read should not be
  * able to run DDL. It reports `needs_schema` instead, and the refresh (token or
@@ -21,6 +21,7 @@ declare(strict_types=1);
  */
 
 require __DIR__ . '/lib/coins.php';
+require __DIR__ . '/lib/bitcoin.php';
 
 function answer(int $status, array $body): void
 {
@@ -84,12 +85,12 @@ if ($method === 'POST' || $isCli) {
             $failed += 1;
             continue;
         }
-        // The Blockchair calls back to back are what the free plan rate-limits; the
+        // The provider calls back to back are what the free plans rate-limit; the
         // pause is the difference between a refresh and a ban.
         if ($index > 0) {
             sleep(2);
         }
-        $fetched = web9999_coin($chain);
+        $fetched = $chain === 'bitcoin' ? web9999_bitcoin() : web9999_coin($chain);
         web9999_save(
             $pdo,
             $chain,
