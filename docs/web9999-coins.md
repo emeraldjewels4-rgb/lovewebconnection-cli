@@ -231,6 +231,126 @@ Open the mining page in a browser. It reads `/api/web9999/coins` and shows the
 NIGHTOWL lane and hashrate. Both `LVR` and `NIGHTOWL` map to the `NIGHTOWL PoW`
 lane. If the row shows an error, compare the `error` field with the table below.
 
+## DNS cutover to the VPS
+
+The VPS is the new public origin for `fiatgod.x10.mx`. Before you change DNS,
+confirm the VPS feed answers locally under the public host name and that the
+HTTPS timer is active. Run these commands on the VPS:
+
+```bash
+curl -sS -H 'Host: fiatgod.x10.mx' http://127.0.0.1/api/web9999/coins |
+  jq '{ok, count, stale, bitcoin: (.coins[] | select(.chain == "bitcoin"))}'
+systemctl status fiatgod-https.timer --no-pager
+```
+
+Expect `ok: true`, `count: 18`, and a Bitcoin row with `error: null`. The VPS
+cron entry `/etc/cron.d/loveriver-web9999` refreshes the feed every 6 hours as
+`www-data`. Do not change DNS until the origin check passes.
+
+### 1. Lower the record TTL (optional)
+
+At least one old TTL before the cutover, set the TTL for `fiatgod.x10.mx` (`@`)
+and `www` to 300 seconds, if the x10hosting DNS panel lets you set a TTL. This
+limits how long old addresses can stay cached. If the panel does not let you
+set a TTL, skip this step and wait for the current TTL after step 2.
+
+### 2. Point both names at the VPS
+
+In the x10hosting DNS zone editor for `fiatgod.x10.mx`:
+
+- Change the A record for `@` (`fiatgod.x10.mx`) from `162.253.224.22` to
+  `93.127.143.110`.
+- Change the A record for `www` (`www.fiatgod.x10.mx`) to `93.127.143.110`.
+  If `www` is a CNAME, replace it with an A record, or remove it and create the
+  A record.
+- Remove any AAAA records for `@` or `www`, and any other A or CNAME records
+  that point these names at the old host or another address. Both names must
+  resolve only to `93.127.143.110`.
+
+Save the zone. Do not change the nameservers.
+
+### 3. Verify DNS
+
+Ask public resolvers until both names return `93.127.143.110`:
+
+```bash
+for name in fiatgod.x10.mx www.fiatgod.x10.mx; do
+  printf '%s A: ' "$name"
+  dig +short A "$name" @1.1.1.1
+  printf '%s AAAA: ' "$name"
+  dig +short AAAA "$name" @1.1.1.1
+done
+```
+
+Expect only `93.127.143.110` for both A lookups and no AAAA answer. Repeat until
+the answers are correct; cached old answers can last for the TTL.
+
+### 4. Let the VPS issue the certificate
+
+The `fiatgod-https.timer` on the VPS runs `/usr/local/sbin/setup-fiatgod-https.sh`
+every 15 minutes. The script waits until **both** `fiatgod.x10.mx` and
+`www.fiatgod.x10.mx` resolve to `93.127.143.110`, then runs certbot and enables
+the TLS nginx site `/etc/nginx/sites-available/fiatgod.x10.mx.tls`. Wait for
+the next timer run, or run the script now on the VPS:
+
+```bash
+sudo /usr/local/sbin/setup-fiatgod-https.sh
+```
+
+To watch the timer while DNS propagates:
+
+```bash
+systemctl list-timers fiatgod-https.timer --no-pager
+```
+
+### 5. Verify HTTPS and the public Bitcoin row
+
+Check that both names answer over HTTPS and come from the VPS:
+
+```bash
+for name in fiatgod.x10.mx www.fiatgod.x10.mx; do
+  curl -fsS -o /dev/null \
+    -w "$name HTTP %{http_code} from %{remote_ip}\n" \
+    "https://$name/api/web9999/coins"
+done
+```
+
+Expect HTTP 200 and remote IP `93.127.143.110` for both names. If curl fails
+with a certificate error, the certificate is not issued yet; check step 4 and
+the timer.
+
+Read the public Bitcoin row:
+
+```bash
+curl -fsS 'https://fiatgod.x10.mx/api/web9999/coins' |
+  jq '{ok, count, stale, bitcoin: (.coins[] | select(.chain == "bitcoin"))}'
+```
+
+Expect:
+
+- HTTP 200 with a valid certificate for `fiatgod.x10.mx`.
+- `ok` is `true` and `count` is `18`.
+- `bitcoin.blocks`, `bitcoin.difficulty`, and `bitcoin.hashrate` are numbers.
+- `bitcoin.error` is `null`.
+- `bitcoin.price_usd` is a number.
+- `bitcoin.read_at` matches the latest VPS refresh, not the old x10hosting
+  reading.
+- `stale` is `false` right after a refresh. It becomes `true` when the newest
+  reading is older than 15 minutes.
+
+If the Bitcoin row is missing or `error` is not `null`, compare it with the
+error table below. To refresh the Bitcoin row on the VPS by hand, run the VPS
+cron command:
+
+```bash
+sudo -u www-data env X10_DB_PREFIX=fiatgodx \
+  WEB9999_DB_CONFIG=/var/www/loveriver-api/site/scan/config.php \
+  /usr/bin/php /var/www/loveriver-api/site/api/web9999/coins.php --chain=bitcoin
+```
+
+To roll back, set the A records for `@` and `www` back to `162.253.224.22` and
+wait for the TTL.
+
 ## Error messages
 
 | Stored error or response | Cause | Fix |
