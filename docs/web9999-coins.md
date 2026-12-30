@@ -4,8 +4,9 @@ This page explains how the host coin feed at `/api/web9999/coins` gets Loveriver
 data, how to set the node URL on the host, and how to refresh the feed.
 
 The feed keeps 18 chains. Most come from Blockchair, four use their own public
-providers, and `loveriver-entangle` comes from the Loveriver Entangle node's
-`GET /api/status`. Its symbol is `NIGHTOWL`.
+providers, Bitcoin comes from Tatum's Bitcoin mainnet JSON-RPC gateway, and
+`loveriver-entangle` comes from the Loveriver Entangle node's `GET /api/status`.
+Its symbol is `NIGHTOWL`.
 
 ## Host settings
 
@@ -18,6 +19,23 @@ The PHP files read these settings on the host. They are not read from a local
 | `WEB9999_LOVERIVER_NODE_URL` | Constant in `api/web9999/lib/coins.php` | Fallback when the host cannot set environment variables. It is empty in the repository. |
 | `WEB9999_REFRESH_TOKEN` | Host environment variable, at least 16 characters | Token required for an HTTP `POST` refresh |
 | `WEB9999_DB_CONFIG` | Optional host environment variable | Path to a database config file. Default: `scan/config.php` beside the account's `public_html`. |
+| `TATUM_API_KEY` | Optional host environment variable | Sent as `x-api-key` to the Bitcoin RPC to raise its rate limit. |
+
+### Bitcoin reader
+
+Bitcoin's chain stats come from Tatum's Bitcoin mainnet JSON-RPC gateway at
+`https://bitcoin-mainnet.gateway.tatum.io`:
+
+- `getblockchaininfo` gives `blocks` (height) and `difficulty`.
+- `getmempoolinfo` gives `mempool` (`size`, the pending transaction count).
+- The reader estimates hashrate as `difficulty * 2^32 / 600`, using Bitcoin's
+  ten-minute target block interval.
+- Price and market cap still come from CoinGecko. Total transaction count stays
+  `null` because the RPC does not publish it.
+
+`TATUM_API_KEY` is optional. When set, the reader sends it as `x-api-key`.
+Without a key the gateway answers a small number of anonymous calls per minute,
+which is enough for one refresh every six hours.
 
 ### `NIGHTOWL_NODE_URL`
 
@@ -107,6 +125,7 @@ Deploy these files if they are not already on the host:
 
 - `api/web9999/coins.php`
 - `api/web9999/lib/coins.php`
+- `api/web9999/lib/bitcoin.php`
 
 The database schema did not change. No SQL migration is needed.
 
