@@ -54,6 +54,12 @@ jobs:
             exit "$status"
           }
 
+      # The Bitcoin reader tests are PHP, so the TypeScript suite cannot run
+      # them. They mock Tatum and CoinGecko through web9999_bitcoin_transport(),
+      # so this step needs no network. php is on ubuntu-latest.
+      - name: Bitcoin reader tests
+        run: php ops/test_bitcoin_reader.php
+
       # `node --test` strips types without checking them, so a type error would
       # otherwise pass the suite and only surface at build time.
       - name: Typecheck
