@@ -12,8 +12,93 @@ declare(strict_types=1);
 /** Tatum's Bitcoin mainnet JSON-RPC gateway. */
 const WEB9999_BITCOIN_RPC = 'https://bitcoin-mainnet.gateway.tatum.io';
 
+/** CoinGecko's simple price route for Bitcoin. */
+const WEB9999_BITCOIN_QUOTE = 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_market_cap=true';
+
 /** Bitcoin's target block interval, in seconds, for the hashrate estimate. */
 const WEB9999_BITCOIN_BLOCK_SECONDS = 600.0;
+
+/**
+ * Replace the HTTP transport for tests, or pass null to clear it.
+ *
+ * @param null|callable(string, string, ?string, array<int, string>): array{status: int, body: string} $transport
+ * @return null|callable(string, string, ?string, array<int, string>): array{status: int, body: string}
+ */
+function web9999_bitcoin_transport(?callable $transport = null): ?callable
+{
+    static $current = null;
+    if (func_num_args() > 0) {
+        $current = $transport;
+    }
+    return $current;
+}
+
+/**
+ * Send one HTTP request to Tatum or CoinGecko.
+ *
+ * Tests replace this through web9999_bitcoin_transport() so no network call is made.
+ *
+ * @param list<string> $headers
+ * @return array{status: int, body: string}
+ */
+function web9999_bitcoin_http(string $method, string $url, ?string $payload, array $headers): array
+{
+    $override = web9999_bitcoin_transport();
+    if ($override !== null) {
+        $answer = $override($method, $url, $payload, $headers);
+        if (!is_array($answer) || !isset($answer['status'], $answer['body']) || !is_string($answer['body'])) {
+            throw new RuntimeException('the Bitcoin HTTP transport returned an invalid answer');
+        }
+        return ['status' => (int) $answer['status'], 'body' => $answer['body']];
+    }
+
+    $body = false;
+    $status = 0;
+    if (function_exists('curl_init')) {
+        $handle = curl_init($url);
+        if ($handle === false) {
+            throw new RuntimeException('the Bitcoin request could not start');
+        }
+        $options = [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => $method === 'GET',
+            CURLOPT_CONNECTTIMEOUT => WEB9999_FETCH_TIMEOUT,
+            CURLOPT_TIMEOUT => WEB9999_FETCH_TIMEOUT,
+            CURLOPT_USERAGENT => 'lovewebconnection/1.0 (+php web9999 coins)',
+            CURLOPT_HTTPHEADER => $headers,
+        ];
+        if ($method === 'GET') {
+            $options[CURLOPT_ENCODING] = '';
+        }
+        if ($payload !== null) {
+            $options[CURLOPT_POST] = true;
+            $options[CURLOPT_POSTFIELDS] = $payload;
+        }
+        curl_setopt_array($handle, $options);
+        $body = curl_exec($handle);
+        $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+        curl_close($handle);
+    } else {
+        $options = [
+            'method' => $method,
+            'header' => implode("\r\n", $headers) . "\r\nUser-Agent: lovewebconnection/1.0\r\n",
+            'timeout' => WEB9999_FETCH_TIMEOUT,
+            'ignore_errors' => true,
+            'follow_location' => 0,
+        ];
+        if ($payload !== null) {
+            $options['content'] = $payload;
+        }
+        $context = stream_context_create(['http' => $options]);
+        $body = @file_get_contents($url, false, $context);
+        foreach ($http_response_header ?? [] as $line) {
+            if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $match) === 1) {
+                $status = (int) $match[1];
+            }
+        }
+    }
+    return ['status' => $status, 'body' => is_string($body) ? $body : ''];
+}
 
 /**
  * One JSON-RPC call to the Tatum Bitcoin mainnet gateway.
@@ -45,45 +130,10 @@ function web9999_bitcoin_rpc(string $method, array $params = []): array
         $headers[] = 'x-api-key: ' . trim($key);
     }
 
-    $body = false;
-    $status = 0;
-    if (function_exists('curl_init')) {
-        $handle = curl_init($url);
-        if ($handle === false) {
-            throw new RuntimeException('the Bitcoin RPC request could not start');
-        }
-        curl_setopt_array($handle, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_CONNECTTIMEOUT => WEB9999_FETCH_TIMEOUT,
-            CURLOPT_TIMEOUT => WEB9999_FETCH_TIMEOUT,
-            CURLOPT_USERAGENT => 'lovewebconnection/1.0 (+php web9999 coins)',
-            CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $payload,
-        ]);
-        $body = curl_exec($handle);
-        $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
-        curl_close($handle);
-    } else {
-        $context = stream_context_create([
-            'http' => [
-                'method' => 'POST',
-                'header' => implode("\r\n", $headers) . "\r\nUser-Agent: lovewebconnection/1.0\r\n",
-                'content' => $payload,
-                'timeout' => WEB9999_FETCH_TIMEOUT,
-                'ignore_errors' => true,
-                'follow_location' => 0,
-            ],
-        ]);
-        $body = @file_get_contents($url, false, $context);
-        foreach ($http_response_header ?? [] as $line) {
-            if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $match) === 1) {
-                $status = (int) $match[1];
-            }
-        }
-    }
-    if (!is_string($body) || $body === '') {
+    $response = web9999_bitcoin_http('POST', $url, $payload, $headers);
+    $body = $response['body'];
+    $status = $response['status'];
+    if ($body === '') {
         throw new RuntimeException('the Bitcoin RPC did not answer');
     }
     if ($status < 200 || $status >= 300) {
@@ -111,11 +161,19 @@ function web9999_bitcoin_rpc(string $method, array $params = []): array
  */
 function web9999_bitcoin_market_quote(): array
 {
-    $url = 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_market_cap=true';
-    $data = web9999_json($url);
+    $empty = ['price_usd' => null, 'market_cap_usd' => null];
+    try {
+        $response = web9999_bitcoin_http('GET', WEB9999_BITCOIN_QUOTE, null, ['Accept: application/json']);
+    } catch (Throwable $ignored) {
+        return $empty;
+    }
+    if ($response['status'] < 200 || $response['status'] >= 300) {
+        return $empty;
+    }
+    $data = json_decode($response['body'], true);
     $row = is_array($data) ? ($data['bitcoin'] ?? null) : null;
     if (!is_array($row)) {
-        return ['price_usd' => null, 'market_cap_usd' => null];
+        return $empty;
     }
     return [
         'price_usd' => web9999_decimal($row['usd'] ?? null),
